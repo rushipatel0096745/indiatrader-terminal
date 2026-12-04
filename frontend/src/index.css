@@ -1,0 +1,148 @@
+:root {
+  --bg-root: #0b0e14;
+  --bg-panel: #131722;
+  --bg-elevated: #1b202e;
+  --border: #252b3b;
+  --text-main: #e2e8f0;
+  --text-muted: #8492a6;
+  --green: #00c087;
+  --red: #f6465d;
+  --blue: #2962ff;
+  --amber: #f59e0b;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  width: 100%;
+  background: var(--bg-root);
+  color: var(--text-main);
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif;
+  font-size: 13px;
+  overflow: hidden;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg-panel);
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2f374a;
+  border-radius: 3px;
+}
+
+.btn {
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-main);
+  padding: 6px 10px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.btn:hover {
+  background: #252c3f;
+}
+
+.btn-primary {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+}
+
+.btn-primary:hover {
+  background: #1e53e5;
+}
+
+.btn-buy {
+  background: rgba(0, 192, 135, 0.16);
+  border-color: var(--green);
+  color: var(--green);
+}
+
+.btn-buy:hover,
+.btn-buy.active {
+  background: var(--green);
+  color: #06140f;
+  font-weight: 700;
+}
+
+.btn-sell {
+  background: rgba(246, 70, 93, 0.16);
+  border-color: var(--red);
+  color: var(--red);
+}
+
+.btn-sell:hover,
+.btn-sell.active {
+  background: var(--red);
+  color: #fff;
+  font-weight: 700;
+}
+
+.input,
+.select {
+  width: 100%;
+  background: var(--bg-root);
+  border: 1px solid var(--border);
+  color: var(--text-main);
+  padding: 6px 8px;
+  border-radius: 5px;
+  font-size: 12px;
+  outline: none;
+}
+
+.input:focus,
+.select:focus {
+  border-color: var(--blue);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+  position: sticky;
+  top: 0;
+}
+
+td {
+  padding: 6px 10px;
+  border-bottom: 1px solid #1b202e;
+  font-size: 12px;
+}
+
+tr:hover td {
+  background: rgba(255, 255, 255, 0.02);
+}
