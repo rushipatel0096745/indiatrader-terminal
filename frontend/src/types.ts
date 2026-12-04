@@ -50,6 +50,8 @@ export interface Order {
   quantity: number
   price?: number | null
   trigger_price?: number | null
+  stop_loss?: number | null
+  take_profit?: number | null
   filled_price?: number | null
   status: 'OPEN' | 'FILLED' | 'CANCELLED' | 'REJECTED'
   status_message: string
@@ -83,6 +85,8 @@ export interface Position {
   unrealized_pnl: number
   realized_pnl: number
   margin_used: number
+  stop_loss?: number | null
+  take_profit?: number | null
 }
 
 export interface AccountSummary {
@@ -110,5 +114,36 @@ export interface AlgoStatus {
   symbol?: string | null
   timeframe: string
   params: Record<string, number>
+  logs: string[]
+}
+
+export interface EquityPoint {
+  time: number
+  equity: number
+  drawdown_pct: number
+}
+
+export interface BacktestResult {
+  algo_id: string
+  symbol: string
+  timeframe: string
+  params: Record<string, number>
+  candles_tested: number
+  initial_capital: number
+  final_equity: number
+  net_pnl: number
+  gross_pnl: number
+  total_charges: number
+  return_pct: number
+  total_trades: number
+  winning_trades: number
+  losing_trades: number
+  win_rate_pct: number
+  profit_factor: number
+  max_drawdown: number
+  max_drawdown_pct: number
+  sharpe_ratio: number
+  equity_curve: EquityPoint[]
+  trades: Trade[]
   logs: string[]
 }

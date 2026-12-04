@@ -153,6 +153,8 @@ class PaperOMS:
             quantity=req.quantity,
             price=_round_tick(req.price, inst.tick_size) if req.price else None,
             trigger_price=_round_tick(req.trigger_price, inst.tick_size) if req.trigger_price else None,
+            stop_loss=_round_tick(req.stop_loss, inst.tick_size) if req.stop_loss else None,
+            take_profit=_round_tick(req.take_profit, inst.tick_size) if req.take_profit else None,
             status=OrderStatus.OPEN,
             status_message="Order accepted",
             tag=req.tag,
@@ -176,6 +178,22 @@ class PaperOMS:
             order.status_message = "Cancelled by user"
         return order
 
+    def update_sltp(
+        self,
+        symbol: str,
+        product: ProductType,
+        stop_loss: Optional[float] = None,
+        take_profit: Optional[float] = None,
+    ) -> Position:
+        inst = get_instrument(symbol)
+        key = (inst.symbol, product)
+        pos = self.positions.get(key)
+        if not pos or pos.quantity == 0:
+            raise ValueError(f"No open {product.value} position for {inst.symbol}")
+        pos.stop_loss = _round_tick(stop_loss, inst.tick_size) if stop_loss else None
+        pos.take_profit = _round_tick(take_profit, inst.tick_size) if take_profit else None
+        return pos
+
     def close_position(self, symbol: str, product: ProductType, tag: str = "CLOSE") -> Optional[Order]:
         key = (symbol.upper(), product)
         pos = self.positions.get(key)
@@ -197,11 +215,23 @@ class PaperOMS:
         self.latest_ticks[tick.symbol] = tick
         inst = get_instrument(tick.symbol)
 
-        # Update MTM for positions on this symbol
-        for (sym, _), pos in self.positions.items():
-            if sym == tick.symbol and pos.quantity != 0:
-                pos.ltp = tick.ltp
-                pos.unrealized_pnl = round((tick.ltp - pos.avg_price) * pos.quantity, 2)
+        # Update MTM and evaluate OMS-level Stop-Loss / Take-Profit for open positions
+        for (sym, prod), pos in list(self.positions.items()):
+            if sym != tick.symbol or pos.quantity == 0:
+                continue
+            pos.ltp = tick.ltp
+            pos.unrealized_pnl = round((tick.ltp - pos.avg_price) * pos.quantity, 2)
+
+            if pos.quantity > 0:
+                if pos.stop_loss is not None and tick.bid <= pos.stop_loss:
+                    self.close_position(sym, prod, tag="OMS:SL")
+                elif pos.take_profit is not None and tick.bid >= pos.take_profit:
+                    self.close_position(sym, prod, tag="OMS:TP")
+            else:
+                if pos.stop_loss is not None and tick.ask >= pos.stop_loss:
+                    self.close_position(sym, prod, tag="OMS:SL")
+                elif pos.take_profit is not None and tick.ask <= pos.take_profit:
+                    self.close_position(sym, prod, tag="OMS:TP")
 
         # Evaluate open LIMIT / SL / SL-M orders
         for order in list(self.orders.values()):
@@ -284,6 +314,8 @@ class PaperOMS:
                 unrealized_pnl=round((tick.ltp - fill_price) * new_qty, 2),
                 realized_pnl=0.0,
                 margin_used=round(new_margin, 2),
+                stop_loss=order.stop_loss,
+                take_profit=order.take_profit,
             )
         elif (cur_qty > 0 and signed_qty > 0) or (cur_qty < 0 and signed_qty < 0):
             # Adding to existing position
@@ -294,6 +326,10 @@ class PaperOMS:
             existing.ltp = tick.ltp
             existing.unrealized_pnl = round((tick.ltp - existing.avg_price) * new_qty, 2)
             existing.margin_used = round(new_margin, 2)
+            if order.stop_loss is not None:
+                existing.stop_loss = order.stop_loss
+            if order.take_profit is not None:
+                existing.take_profit = order.take_profit
         else:
             # Reducing, closing, or flipping position
             closed_qty = min(abs(cur_qty), abs(signed_qty))
@@ -308,10 +344,14 @@ class PaperOMS:
                 existing.avg_price = 0.0
                 existing.unrealized_pnl = 0.0
                 existing.margin_used = 0.0
+                existing.stop_loss = None
+                existing.take_profit = None
             else:
                 if (cur_qty > 0 and new_qty < 0) or (cur_qty < 0 and new_qty > 0):
                     # Flipped direction
                     existing.avg_price = fill_price
+                    existing.stop_loss = order.stop_loss
+                    existing.take_profit = order.take_profit
                 existing.margin_used = round(abs(new_qty) * existing.avg_price * margin_factor, 2)
                 existing.ltp = tick.ltp
                 existing.unrealized_pnl = round((tick.ltp - existing.avg_price) * new_qty, 2)

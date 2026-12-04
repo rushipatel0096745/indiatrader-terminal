@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
+  BarChart3,
   Bot,
   Pause,
   Play,
@@ -10,10 +11,12 @@ import {
   X,
 } from 'lucide-react'
 import { ChartPanel } from './components/ChartPanel'
+import { EquityCurveChart } from './components/EquityCurveChart'
 import type {
   AccountSummary,
   AlgoInfo,
   AlgoStatus,
+  BacktestResult,
   Candle,
   Instrument,
   Order,
@@ -57,9 +60,11 @@ export default function App() {
   const [lots, setLots] = useState(1)
   const [limitPrice, setLimitPrice] = useState('')
   const [triggerPrice, setTriggerPrice] = useState('')
+  const [stopLoss, setStopLoss] = useState('')
+  const [takeProfit, setTakeProfit] = useState('')
   const [orderFeedback, setOrderFeedback] = useState<string | null>(null)
 
-  // Algo state
+  // Algo & Backtest state
   const [algos, setAlgos] = useState<AlgoInfo[]>([])
   const [selectedAlgoId, setSelectedAlgoId] = useState('ema_rsi')
   const [algoParams, setAlgoParams] = useState<Record<string, number>>({})
@@ -69,9 +74,11 @@ export default function App() {
     params: {},
     logs: [],
   })
+  const [backtestResult, setBacktestResult] = useState<BacktestResult | null>(null)
+  const [backtestLoading, setBacktestLoading] = useState(false)
 
   // Bottom panel tab
-  const [bottomTab, setBottomTab] = useState<'POSITIONS' | 'ORDERS' | 'TRADES'>('POSITIONS')
+  const [bottomTab, setBottomTab] = useState<'POSITIONS' | 'ORDERS' | 'TRADES' | 'BACKTEST'>('POSITIONS')
 
   const activeSymRef = useRef(activeSymbol)
   const timeframeRef = useRef(timeframe)
@@ -184,6 +191,8 @@ export default function App() {
       quantity: qty,
       price: orderType === 'LIMIT' ? Number(limitPrice) : null,
       trigger_price: orderType === 'SL-M' ? Number(triggerPrice) : null,
+      stop_loss: stopLoss ? Number(stopLoss) : null,
+      take_profit: takeProfit ? Number(takeProfit) : null,
       tag: 'MANUAL',
     }
     const res = await fetch('/api/orders', {
@@ -199,6 +208,15 @@ export default function App() {
     if (res.order) {
       setOrderFeedback(`${res.order.status}: ${res.order.status_message}`)
     }
+  }
+
+  async function handleClearSltp(sym: string, prod: string) {
+    const res = await fetch(`/api/positions/${sym}/sltp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ product: prod, stop_loss: null, take_profit: null }),
+    }).then((r) => r.json())
+    if (res.positions) setPositions(res.positions)
   }
 
   async function handleClosePosition(sym: string, prod: string) {
@@ -263,6 +281,28 @@ export default function App() {
   async function handleStopAlgo() {
     const res = await fetch('/api/algos/stop', { method: 'POST' }).then((r) => r.json())
     setAlgoStatus(res.status)
+  }
+
+  async function handleRunBacktest() {
+    setBacktestLoading(true)
+    try {
+      const res = await fetch('/api/backtest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          algo_id: selectedAlgoId,
+          symbol: activeSymbol,
+          timeframe,
+          params: algoParams,
+          initial_capital: 1_000_000,
+          slippage_bps: 2.0,
+        }),
+      }).then((r) => r.json())
+      setBacktestResult(res)
+      setBottomTab('BACKTEST')
+    } finally {
+      setBacktestLoading(false)
+    }
   }
 
   const filteredInstruments = instruments.filter((inst) =>
@@ -509,6 +549,13 @@ export default function App() {
               >
                 Trade History ({trades.length})
               </button>
+              <button
+                className={`btn ${bottomTab === 'BACKTEST' ? 'btn-primary' : ''}`}
+                style={{ padding: '4px 10px' }}
+                onClick={() => setBottomTab('BACKTEST')}
+              >
+                <BarChart3 size={12} /> Backtest & Equity Curve
+              </button>
             </div>
 
             <div style={{ flex: 1, overflowY: 'auto' }}>
@@ -521,6 +568,7 @@ export default function App() {
                       <th>Qty</th>
                       <th>Avg Price</th>
                       <th>LTP</th>
+                      <th>SL / TP</th>
                       <th>Margin</th>
                       <th>Unrealized P&L</th>
                       <th>Action</th>
@@ -529,7 +577,7 @@ export default function App() {
                   <tbody>
                     {positions.length === 0 ? (
                       <tr>
-                        <td colSpan={8} style={{ color: '#8492a6', textAlign: 'center', padding: 24 }}>
+                        <td colSpan={9} style={{ color: '#8492a6', textAlign: 'center', padding: 24 }}>
                           No open positions. Place a paper trade or start an algo.
                         </td>
                       </tr>
@@ -543,6 +591,21 @@ export default function App() {
                           </td>
                           <td className="mono">₹{fmtINR(p.avg_price)}</td>
                           <td className="mono">₹{fmtINR(p.ltp)}</td>
+                          <td className="mono" style={{ fontSize: 11 }}>
+                            <span style={{ color: '#f6465d' }}>{p.stop_loss ? fmtINR(p.stop_loss) : '—'}</span>
+                            {' / '}
+                            <span style={{ color: '#00c087' }}>{p.take_profit ? fmtINR(p.take_profit) : '—'}</span>
+                            {(p.stop_loss || p.take_profit) && (
+                              <button
+                                className="btn"
+                                style={{ padding: '1px 4px', marginLeft: 6, fontSize: 10 }}
+                                onClick={() => handleClearSltp(p.symbol, p.product)}
+                                title="Clear SL/TP"
+                              >
+                                ×
+                              </button>
+                            )}
+                          </td>
                           <td className="mono">₹{fmtINR(p.margin_used)}</td>
                           <td
                             className="mono"
@@ -642,6 +705,71 @@ export default function App() {
                     ))}
                   </tbody>
                 </table>
+              )}
+
+              {bottomTab === 'BACKTEST' && (
+                <div style={{ display: 'flex', height: '100%', padding: 10, gap: 12 }}>
+                  {!backtestResult ? (
+                    <div style={{ margin: 'auto', color: '#8492a6', textAlign: 'center' }}>
+                      Open the <strong>Algo Bot</strong> tab on the right and click <strong>Run Fast Backtest</strong> to see the equity curve and stats.
+                    </div>
+                  ) : (
+                    <>
+                      <div
+                        style={{
+                          width: 280,
+                          display: 'grid',
+                          gridTemplateColumns: '1fr 1fr',
+                          gap: 6,
+                          alignContent: 'start',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <div style={{ background: '#0b0e14', padding: '6px 8px', borderRadius: 5, border: '1px solid #252b3b' }}>
+                          <div style={{ fontSize: 10, color: '#8492a6' }}>Net P&L ({backtestResult.return_pct}%)</div>
+                          <div
+                            className="mono"
+                            style={{ fontWeight: 700, color: backtestResult.net_pnl >= 0 ? '#00c087' : '#f6465d' }}
+                          >
+                            {backtestResult.net_pnl >= 0 ? '+' : ''}₹{fmtINR(backtestResult.net_pnl)}
+                          </div>
+                        </div>
+                        <div style={{ background: '#0b0e14', padding: '6px 8px', borderRadius: 5, border: '1px solid #252b3b' }}>
+                          <div style={{ fontSize: 10, color: '#8492a6' }}>Win Rate</div>
+                          <div className="mono" style={{ fontWeight: 700 }}>
+                            {backtestResult.win_rate_pct}% ({backtestResult.winning_trades}W/{backtestResult.losing_trades}L)
+                          </div>
+                        </div>
+                        <div style={{ background: '#0b0e14', padding: '6px 8px', borderRadius: 5, border: '1px solid #252b3b' }}>
+                          <div style={{ fontSize: 10, color: '#8492a6' }}>Profit Factor</div>
+                          <div className="mono" style={{ fontWeight: 700 }}>{backtestResult.profit_factor}</div>
+                        </div>
+                        <div style={{ background: '#0b0e14', padding: '6px 8px', borderRadius: 5, border: '1px solid #252b3b' }}>
+                          <div style={{ fontSize: 10, color: '#8492a6' }}>Max Drawdown</div>
+                          <div className="mono" style={{ fontWeight: 700, color: '#f6465d' }}>
+                            -{backtestResult.max_drawdown_pct}%
+                          </div>
+                        </div>
+                        <div style={{ background: '#0b0e14', padding: '6px 8px', borderRadius: 5, border: '1px solid #252b3b' }}>
+                          <div style={{ fontSize: 10, color: '#8492a6' }}>Sharpe Ratio</div>
+                          <div className="mono" style={{ fontWeight: 700 }}>{backtestResult.sharpe_ratio}</div>
+                        </div>
+                        <div style={{ background: '#0b0e14', padding: '6px 8px', borderRadius: 5, border: '1px solid #252b3b' }}>
+                          <div style={{ fontSize: 10, color: '#8492a6' }}>Total Charges</div>
+                          <div className="mono" style={{ fontWeight: 700, color: '#f59e0b' }}>
+                            ₹{fmtINR(backtestResult.total_charges)}
+                          </div>
+                        </div>
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0, border: '1px solid #252b3b', borderRadius: 5, overflow: 'hidden' }}>
+                        <EquityCurveChart
+                          data={backtestResult.equity_curve}
+                          initialCapital={backtestResult.initial_capital}
+                        />
+                      </div>
+                    </>
+                  )}
+                </div>
               )}
             </div>
           </div>
@@ -785,6 +913,31 @@ export default function App() {
                 </div>
               )}
 
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <div>
+                  <label style={{ fontSize: 11, color: '#8492a6' }}>Stop Loss (Opt.)</label>
+                  <input
+                    type="number"
+                    step="0.05"
+                    className="input mono"
+                    placeholder="Price"
+                    value={stopLoss}
+                    onChange={(e) => setStopLoss(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: 11, color: '#8492a6' }}>Take Profit (Opt.)</label>
+                  <input
+                    type="number"
+                    step="0.05"
+                    className="input mono"
+                    placeholder="Price"
+                    value={takeProfit}
+                    onChange={(e) => setTakeProfit(e.target.value)}
+                  />
+                </div>
+              </div>
+
               <button
                 type="submit"
                 className={`btn ${side === 'BUY' ? 'btn-buy active' : 'btn-sell active'}`}
@@ -849,23 +1002,35 @@ export default function App() {
                 ))}
               </div>
 
-              {algoStatus.running ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {algoStatus.running ? (
+                  <button
+                    className="btn btn-sell active"
+                    style={{ justifyContent: 'center', padding: 9 }}
+                    onClick={handleStopAlgo}
+                  >
+                    Stop Algo ({algoStatus.symbol})
+                  </button>
+                ) : (
+                  <button
+                    className="btn btn-primary"
+                    style={{ justifyContent: 'center', padding: 9 }}
+                    onClick={handleStartAlgo}
+                  >
+                    Run Algo on {activeSymbol} ({timeframe})
+                  </button>
+                )}
+
                 <button
-                  className="btn btn-sell active"
-                  style={{ justifyContent: 'center', padding: 9 }}
-                  onClick={handleStopAlgo}
+                  className="btn"
+                  style={{ justifyContent: 'center', padding: 8 }}
+                  onClick={handleRunBacktest}
+                  disabled={backtestLoading}
                 >
-                  Stop Algo ({algoStatus.symbol})
+                  <BarChart3 size={13} />
+                  {backtestLoading ? 'Running Backtest...' : `Run Fast Backtest (${activeSymbol})`}
                 </button>
-              ) : (
-                <button
-                  className="btn btn-primary"
-                  style={{ justifyContent: 'center', padding: 9 }}
-                  onClick={handleStartAlgo}
-                >
-                  Run Algo on {activeSymbol} ({timeframe})
-                </button>
-              )}
+              </div>
 
               <div style={{ fontSize: 11, fontWeight: 600, color: '#8492a6', marginTop: 4 }}>Algo Logs</div>
               <div

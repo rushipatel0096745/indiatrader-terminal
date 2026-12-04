@@ -99,6 +99,8 @@ class PlaceOrderRequest(BaseModel):
     quantity: int = Field(gt=0)
     price: Optional[float] = None
     trigger_price: Optional[float] = None
+    stop_loss: Optional[float] = None
+    take_profit: Optional[float] = None
     tag: str = "MANUAL"
 
 
@@ -111,6 +113,8 @@ class Order(BaseModel):
     quantity: int
     price: Optional[float] = None
     trigger_price: Optional[float] = None
+    stop_loss: Optional[float] = None
+    take_profit: Optional[float] = None
     filled_price: Optional[float] = None
     status: OrderStatus
     status_message: str = ""
@@ -144,6 +148,8 @@ class Position(BaseModel):
     unrealized_pnl: float
     realized_pnl: float
     margin_used: float
+    stop_loss: Optional[float] = None
+    take_profit: Optional[float] = None
 
 
 class AccountSummary(BaseModel):
@@ -172,3 +178,50 @@ class AlgoStatus(BaseModel):
     timeframe: str = "1m"
     params: dict[str, Any] = Field(default_factory=dict)
     logs: list[str] = Field(default_factory=list)
+
+
+class UpdateSltpRequest(BaseModel):
+    product: ProductType = ProductType.MIS
+    stop_loss: Optional[float] = None
+    take_profit: Optional[float] = None
+
+
+class EquityPoint(BaseModel):
+    time: int
+    equity: float
+    drawdown_pct: float
+
+
+class BacktestRequest(BaseModel):
+    algo_id: str
+    symbol: str
+    timeframe: str = "1m"
+    params: dict[str, Any] = Field(default_factory=dict)
+    initial_capital: float = 1_000_000.0
+    slippage_bps: float = 2.0
+
+
+class BacktestResult(BaseModel):
+    algo_id: str
+    symbol: str
+    timeframe: str
+    params: dict[str, Any]
+    candles_tested: int
+    initial_capital: float
+    final_equity: float
+    net_pnl: float
+    gross_pnl: float
+    total_charges: float
+    return_pct: float
+    total_trades: int
+    winning_trades: int
+    losing_trades: int
+    win_rate_pct: float
+    profit_factor: float
+    max_drawdown: float
+    max_drawdown_pct: float
+    sharpe_ratio: float
+    equity_curve: list[EquityPoint]
+    trades: list[Trade]
+    logs: list[str]
+

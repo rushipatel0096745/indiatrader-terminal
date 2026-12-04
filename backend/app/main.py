@@ -9,9 +9,17 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from .algo_engine import AlgoRunner
+from .backtester import run_backtest
 from .instruments import INSTRUMENTS
 from .market_engine import MarketEngine
-from .models import Candle, PlaceOrderRequest, ProductType, Tick
+from .models import (
+    BacktestRequest,
+    Candle,
+    PlaceOrderRequest,
+    ProductType,
+    Tick,
+    UpdateSltpRequest,
+)
 from .paper_oms import PaperOMS
 
 oms = PaperOMS(initial_capital=1_000_000.0, slippage_bps=2.0)
@@ -229,6 +237,36 @@ async def start_algo(req: StartAlgoRequest):
         history = await market.get_candles(req.symbol, req.timeframe)
         status = algo_runner.start(req.algo_id, req.symbol, req.timeframe, req.params, history)
         return {"status": status.model_dump()}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/positions/{symbol}/sltp")
+def update_position_sltp(symbol: str, req: UpdateSltpRequest):
+    try:
+        pos = oms.update_sltp(symbol, req.product, req.stop_loss, req.take_profit)
+        return {
+            "position": pos.model_dump(),
+            "positions": [p.model_dump() for p in oms.get_positions()],
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/backtest")
+async def backtest_algo(req: BacktestRequest):
+    try:
+        candles = await market.get_candles(req.symbol, req.timeframe)
+        result = run_backtest(
+            algo_id=req.algo_id,
+            symbol=req.symbol,
+            timeframe=req.timeframe,
+            candles=candles,
+            params=req.params,
+            initial_capital=req.initial_capital,
+            slippage_bps=req.slippage_bps,
+        )
+        return result.model_dump()
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
